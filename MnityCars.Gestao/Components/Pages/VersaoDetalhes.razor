@@ -1,0 +1,400 @@
+@page "/versoes/detalhes"
+
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MnityCars.Data
+@using MnityCars.Data.Entities
+@using MnityCars.Data.Identity
+
+@attribute [Authorize(Roles = Roles.Gestao)]
+
+@inject ApplicationDbContext Db
+
+<PageTitle>Características e categorias - Mnity Cars</PageTitle>
+
+<h1>Características e categorias</h1>
+
+@if (aCarregar)
+{
+    <p>A carregar...</p>
+}
+else if (versao == null)
+{
+    <div class="alert alert-warning">A versão pedida não existe.</div>
+    <a href="versoes">&larr; Voltar às versões</a>
+}
+else
+{
+    <h4>@versao.Modelo.ModeloNome @versao.VersaoNome</h4>
+    <p><a href="versoes?modeloId=@versao.ModeloId">&larr; Voltar às versões de @versao.Modelo.ModeloNome</a></p>
+
+    @if (!string.IsNullOrEmpty(erro))
+    {
+        <div class="alert alert-danger">@erro</div>
+    }
+
+    @if (!string.IsNullOrEmpty(mensagem))
+    {
+        <div class="alert alert-success">@mensagem</div>
+    }
+
+    <div class="row g-4">
+
+        @* Características desta versão (por exemplo, Potência = 90 cv) *@
+        <div class="col-lg-7">
+            <div class="card shadow-sm h-100">
+                <div class="card-body">
+                    <h5 class="card-title">Características da versão</h5>
+
+                    @if (caracteristicasDaVersao.Count == 0)
+                    {
+                        <p class="text-muted">Esta versão ainda não tem características.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm align-middle">
+                            <tbody>
+                                @foreach (var item in caracteristicasDaVersao)
+                                {
+                                    <tr>
+                                        <td class="text-muted">@item.Caracteristica.CaracteristicaNome</td>
+                                        <td><strong>@item.VersaoCaracteristicaValor</strong></td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-secondary"
+                                                    @onclick="() => PreencherParaEditar(item)">
+                                                Editar
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-danger"
+                                                    @onclick="() => RemoverCaracteristicaAsync(item.CaracteristicaId)">
+                                                Remover
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    <hr />
+                    <h6>Acrescentar ou alterar uma característica</h6>
+
+                    <div class="row g-2">
+                        <div class="col-md-5">
+                            <select class="form-select" @bind="caracteristicaEscolhida">
+                                <option value="0">Escolha a característica...</option>
+                                @foreach (var caracteristica in todasCaracteristicas)
+                                {
+                                    <option value="@caracteristica.CaracteristicaId">@caracteristica.CaracteristicaNome</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <input class="form-control" @bind="valorNovo" placeholder="Valor (por exemplo, 90 cv)" />
+                        </div>
+
+                        <div class="col-md-3">
+                            <button class="btn btn-primary w-100" @onclick="GuardarValorAsync">Guardar</button>
+                        </div>
+                    </div>
+                    <small class="text-muted">
+                        Se a característica já existir nesta versão, o valor é atualizado.
+                    </small>
+
+                    <hr />
+                    <h6>Nova característica no catálogo</h6>
+
+                    <div class="row g-2">
+                        <div class="col-md-9">
+                            <input class="form-control" @bind="nomeNovaCaracteristica"
+                                   placeholder="Nome (por exemplo, Garantia)" />
+                        </div>
+
+                        <div class="col-md-3">
+                            <button class="btn btn-outline-primary w-100" @onclick="CriarCaracteristicaAsync">Criar</button>
+                        </div>
+                    </div>
+                    <small class="text-muted">
+                        O catálogo é comum a todas as versões. Depois de criar, escolha-a na lista acima.
+                    </small>
+                </div>
+            </div>
+        </div>
+
+        @* Categorias a que esta versão pertence *@
+        <div class="col-lg-5">
+            <div class="card shadow-sm h-100">
+                <div class="card-body">
+                    <h5 class="card-title">Categorias da versão</h5>
+
+                    @if (todasCategorias.Count == 0)
+                    {
+                        <p class="text-muted">Ainda não há categorias.</p>
+                    }
+                    else
+                    {
+                        @foreach (var categoria in todasCategorias)
+                        {
+                            <div class="form-check @(categoria.CategoriaPaiId != null ? "ms-4" : "")">
+                                <input class="form-check-input" type="checkbox"
+                                       id="cat-@categoria.CategoriaId"
+                                       checked="@categoriasSelecionadas.Contains(categoria.CategoriaId)"
+                                       @onchange="e => AlternarCategoria(categoria.CategoriaId, (bool)(e.Value ?? false))" />
+                                <label class="form-check-label" for="cat-@categoria.CategoriaId">
+                                    @categoria.CategoriaNome
+                                    @if (!categoria.CategoriaAtiva)
+                                    {
+                                        <small class="text-muted">(inativa)</small>
+                                    }
+                                </label>
+                            </div>
+                        }
+
+                        <button class="btn btn-primary mt-3" @onclick="GuardarCategoriasAsync">
+                            Guardar categorias
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+
+    </div>
+}
+
+@code {
+    // vem do endereço: versoes/detalhes?id=3
+    [SupplyParameterFromQuery]
+    public int Id { get; set; }
+
+    private Versao? versao;
+    private List<VersaoCaracteristica> caracteristicasDaVersao = new();
+    private List<Caracteristica> todasCaracteristicas = new();
+    private List<Categoria> todasCategorias = new();
+    private HashSet<int> categoriasSelecionadas = new();
+
+    private int caracteristicaEscolhida;
+    private string valorNovo = string.Empty;
+    private string nomeNovaCaracteristica = string.Empty;
+
+    private bool aCarregar = true;
+    private string? erro;
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            versao = await Db.Versoes
+                .AsNoTracking()
+                .Include(v => v.Modelo)
+                .FirstOrDefaultAsync(v => v.VersaoId == Id);
+
+            if (versao != null)
+            {
+                await CarregarDadosAsync();
+            }
+        }
+        catch (Exception)
+        {
+            erro = "Ocorreu um erro ao carregar os dados.";
+        }
+        finally
+        {
+            aCarregar = false;
+        }
+    }
+
+    private void LimparMensagens()
+    {
+        erro = null;
+        mensagem = null;
+    }
+
+    private async Task CarregarDadosAsync()
+    {
+        caracteristicasDaVersao = await Db.VersoesCaracteristicas
+            .AsNoTracking()
+            .Include(vc => vc.Caracteristica)
+            .Where(vc => vc.VersaoId == Id)
+            .OrderBy(vc => vc.CaracteristicaId)
+            .ToListAsync();
+
+        todasCaracteristicas = await Db.Caracteristicas
+            .AsNoTracking()
+            .OrderBy(c => c.CaracteristicaNome)
+            .ToListAsync();
+
+        var categorias = await Db.Categorias.AsNoTracking().ToListAsync();
+
+        // as subcategorias ficam logo a seguir à categoria principal
+        todasCategorias = categorias
+            .OrderBy(c => c.CategoriaPaiId ?? c.CategoriaId)
+            .ThenBy(c => c.CategoriaPaiId != null)
+            .ThenBy(c => c.CategoriaNome)
+            .ToList();
+
+        categoriasSelecionadas = (await Db.CategoriasVersoes
+            .AsNoTracking()
+            .Where(cv => cv.VersaoId == Id)
+            .Select(cv => cv.CategoriaId)
+            .ToListAsync())
+            .ToHashSet();
+    }
+
+    // Carrega a característica escolhida para os campos, para se alterar o valor
+    private void PreencherParaEditar(VersaoCaracteristica item)
+    {
+        LimparMensagens();
+        caracteristicaEscolhida = item.CaracteristicaId;
+        valorNovo = item.VersaoCaracteristicaValor;
+    }
+
+    // Acrescenta a característica à versão ou atualiza o valor, se já existir
+    private async Task GuardarValorAsync()
+    {
+        LimparMensagens();
+
+        var valor = valorNovo.Trim();
+
+        if (caracteristicaEscolhida == 0)
+        {
+            erro = "Escolha a característica.";
+            return;
+        }
+
+        if (valor.Length == 0)
+        {
+            erro = "Indique o valor da característica.";
+            return;
+        }
+
+        if (valor.Length > 200)
+        {
+            erro = "O valor pode ter no máximo 200 caracteres.";
+            return;
+        }
+
+        var existente = await Db.VersoesCaracteristicas
+            .FirstOrDefaultAsync(vc => vc.VersaoId == Id && vc.CaracteristicaId == caracteristicaEscolhida);
+
+        if (existente == null)
+        {
+            Db.VersoesCaracteristicas.Add(new VersaoCaracteristica
+            {
+                VersaoId = Id,
+                CaracteristicaId = caracteristicaEscolhida,
+                VersaoCaracteristicaValor = valor
+            });
+
+            mensagem = "Característica acrescentada.";
+        }
+        else
+        {
+            existente.VersaoCaracteristicaValor = valor;
+            mensagem = "Valor atualizado.";
+        }
+
+        await Db.SaveChangesAsync();
+
+        caracteristicaEscolhida = 0;
+        valorNovo = string.Empty;
+        await CarregarDadosAsync();
+    }
+
+    private async Task RemoverCaracteristicaAsync(int caracteristicaId)
+    {
+        LimparMensagens();
+
+        var existente = await Db.VersoesCaracteristicas
+            .FirstOrDefaultAsync(vc => vc.VersaoId == Id && vc.CaracteristicaId == caracteristicaId);
+
+        if (existente != null)
+        {
+            Db.VersoesCaracteristicas.Remove(existente);
+            await Db.SaveChangesAsync();
+            mensagem = "Característica removida da versão.";
+        }
+
+        await CarregarDadosAsync();
+    }
+
+    // Cria uma característica nova no catálogo (comum a todas as versões)
+    private async Task CriarCaracteristicaAsync()
+    {
+        LimparMensagens();
+
+        var nome = nomeNovaCaracteristica.Trim();
+
+        if (nome.Length == 0)
+        {
+            erro = "Indique o nome da característica.";
+            return;
+        }
+
+        if (nome.Length > 100)
+        {
+            erro = "O nome pode ter no máximo 100 caracteres.";
+            return;
+        }
+
+        if (await Db.Caracteristicas.AnyAsync(c => c.CaracteristicaNome == nome))
+        {
+            erro = "Já existe uma característica com esse nome.";
+            return;
+        }
+
+        Db.Caracteristicas.Add(new Caracteristica { CaracteristicaNome = nome });
+        await Db.SaveChangesAsync();
+
+        nomeNovaCaracteristica = string.Empty;
+        mensagem = "Característica \"" + nome + "\" criada no catálogo.";
+        await CarregarDadosAsync();
+    }
+
+    private void AlternarCategoria(int categoriaId, bool marcada)
+    {
+        if (marcada)
+        {
+            categoriasSelecionadas.Add(categoriaId);
+        }
+        else
+        {
+            categoriasSelecionadas.Remove(categoriaId);
+        }
+    }
+
+    // Faz com que as categorias gravadas sejam exatamente as que estão marcadas
+    private async Task GuardarCategoriasAsync()
+    {
+        LimparMensagens();
+
+        var existentes = await Db.CategoriasVersoes
+            .Where(cv => cv.VersaoId == Id)
+            .ToListAsync();
+
+        // tira as que foram desmarcadas
+        var aRemover = existentes
+            .Where(cv => !categoriasSelecionadas.Contains(cv.CategoriaId))
+            .ToList();
+
+        Db.CategoriasVersoes.RemoveRange(aRemover);
+
+        // acrescenta as que foram marcadas e ainda não existiam
+        foreach (var categoriaId in categoriasSelecionadas)
+        {
+            if (existentes.All(cv => cv.CategoriaId != categoriaId))
+            {
+                Db.CategoriasVersoes.Add(new CategoriaVersao
+                {
+                    VersaoId = Id,
+                    CategoriaId = categoriaId
+                });
+            }
+        }
+
+        await Db.SaveChangesAsync();
+
+        mensagem = "Categorias da versão guardadas.";
+        await CarregarDadosAsync();
+    }
+}

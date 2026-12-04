@@ -1,0 +1,473 @@
+@page "/categorias"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.EntityFrameworkCore
+@using MnityCars.Data
+@using MnityCars.Data.Entities
+@using MnityCars.Data.Identity
+
+@attribute [Authorize(Roles = Roles.Gestao)]
+
+@inject ApplicationDbContext Db
+
+<PageTitle>Categorias - Mnity Cars</PageTitle>
+
+<h1>Categorias</h1>
+
+<p class="text-muted">
+    Gerir as categorias do catálogo e as suas subcategorias (por exemplo, "Ecológicas" tem
+    "100% Elétricas" e "Híbridas"). Só as categorias ativas aparecem aos clientes.
+</p>
+
+@if (!string.IsNullOrEmpty(erro))
+{
+    <div class="alert alert-danger">@erro</div>
+}
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-success">@mensagem</div>
+}
+
+@* Formulário para criar uma categoria nova ou editar a escolhida *@
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <h5 class="card-title">@(formulario.Id == 0 ? "Nova categoria" : "Editar categoria")</h5>
+
+        <EditForm Model="formulario" OnValidSubmit="GuardarAsync">
+            <DataAnnotationsValidator />
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <label class="form-label">Nome</label>
+                    <InputText class="form-control" @bind-Value="formulario.Nome" />
+                    <ValidationMessage For="() => formulario.Nome" class="text-danger" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Descrição</label>
+                    <InputText class="form-control" @bind-Value="formulario.Descricao" />
+                    <ValidationMessage For="() => formulario.Descricao" class="text-danger" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Imagem (caminho)</label>
+                    <InputText class="form-control" @bind-Value="formulario.ImagemUrl"
+                               placeholder="images/categorias/ecologicas.jpg" />
+                    <ValidationMessage For="() => formulario.ImagemUrl" class="text-danger" />
+                </div>
+
+                <div class="col-md-5">
+                    <label class="form-label">Categoria principal (deixar vazio para uma categoria principal)</label>
+                    <select class="form-select" @bind="formulario.PaiId" disabled="@formularioTemSubcategorias">
+                        <option value="">Nenhuma (é uma categoria principal)</option>
+                        @foreach (var principal in principais.Where(c => c.CategoriaId != formulario.Id))
+                        {
+                            <option value="@principal.CategoriaId">@principal.CategoriaNome</option>
+                        }
+                    </select>
+
+                    @if (formularioTemSubcategorias)
+                    {
+                        <small class="text-muted">
+                            Esta categoria tem subcategorias, por isso tem de continuar a ser principal.
+                        </small>
+                    }
+                </div>
+
+                <div class="col-md-3 d-flex align-items-end">
+                    <div class="form-check">
+                        <InputCheckbox class="form-check-input" id="ativa" @bind-Value="formulario.Ativa" />
+                        <label class="form-check-label" for="ativa">Ativa (visível aos clientes)</label>
+                    </div>
+                </div>
+
+                <div class="col-12 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+
+                    @if (formulario.Id != 0)
+                    {
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelarEdicao">
+                            Cancelar
+                        </button>
+                    }
+                </div>
+
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+@* Pedido de confirmação antes de apagar *@
+@if (linhaParaApagar != null)
+{
+    <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <span>
+            Tem a certeza de que quer apagar a categoria
+            <strong>@linhaParaApagar.Categoria.CategoriaNome</strong>? Esta ação não se pode desfazer.
+        </span>
+
+        <span class="d-flex gap-2">
+            <button class="btn btn-sm btn-danger" @onclick="ApagarAsync">Apagar</button>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => linhaParaApagar = null">Cancelar</button>
+        </span>
+    </div>
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h5>Categorias registadas</h5>
+    <span class="text-muted">Total: @linhas.Count</span>
+</div>
+
+@if (aCarregar)
+{
+    <p>A carregar categorias...</p>
+}
+else if (linhas.Count == 0)
+{
+    <div class="alert alert-info">Ainda não há categorias registadas.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Categoria</th>
+                    <th>Descrição</th>
+                    <th>Versões</th>
+                    <th>Estado</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var linha in linhas)
+                {
+                    <tr>
+                        <td>
+                            @* as subcategorias aparecem recuadas, por baixo da categoria principal *@
+                            @if (linha.Categoria.CategoriaPaiId != null)
+                            {
+                                <span class="ms-4 text-muted">&#8627;</span>
+                                <span>@linha.Categoria.CategoriaNome</span>
+                                <br />
+                                <small class="ms-4 text-muted">subcategoria de @linha.NomePai</small>
+                            }
+                            else
+                            {
+                                <strong>@linha.Categoria.CategoriaNome</strong>
+                                @if (linha.NumeroSubcategorias > 0)
+                                {
+                                    <br />
+                                    <small class="text-muted">@linha.NumeroSubcategorias subcategoria(s)</small>
+                                }
+                            }
+                        </td>
+
+                        <td>@(linha.Categoria.CategoriaDescricao ?? "-")</td>
+                        <td>@linha.NumeroVersoes</td>
+
+                        <td>
+                            @if (linha.Categoria.CategoriaAtiva)
+                            {
+                                <span class="badge bg-success">Ativa</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Inativa</span>
+                            }
+                        </td>
+
+                        <td>
+                            <button class="btn btn-sm btn-outline-secondary"
+                                    @onclick="() => EditarCategoria(linha)">
+                                Editar
+                            </button>
+
+                            <button class="btn btn-sm btn-outline-warning"
+                                    @onclick="() => AlternarAtivaAsync(linha.Categoria.CategoriaId)">
+                                @(linha.Categoria.CategoriaAtiva ? "Desativar" : "Ativar")
+                            </button>
+
+                            <button class="btn btn-sm btn-outline-danger"
+                                    @onclick="() => PedirConfirmacaoApagar(linha)">
+                                Apagar
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    // Dados do formulário (a categoria que se está a criar ou a editar)
+    private class CategoriaFormulario
+    {
+        public int Id { get; set; }
+
+        [Required(ErrorMessage = "O nome é obrigatório.")]
+        [MaxLength(200, ErrorMessage = "O nome pode ter no máximo 200 caracteres.")]
+        public string Nome { get; set; } = string.Empty;
+
+        [MaxLength(500, ErrorMessage = "A descrição pode ter no máximo 500 caracteres.")]
+        public string? Descricao { get; set; }
+
+        [MaxLength(500, ErrorMessage = "O caminho da imagem pode ter no máximo 500 caracteres.")]
+        public string? ImagemUrl { get; set; }
+
+        public int? PaiId { get; set; }
+
+        public bool Ativa { get; set; } = true;
+    }
+
+    // Uma linha da tabela: a categoria e alguns números
+    private class CategoriaLinha
+    {
+        public Categoria Categoria { get; set; } = null!;
+        public string? NomePai { get; set; }
+        public int NumeroVersoes { get; set; }
+        public int NumeroSubcategorias { get; set; }
+    }
+
+    private List<CategoriaLinha> linhas = new();
+    private List<Categoria> principais = new();
+    private CategoriaFormulario formulario = new();
+    private bool formularioTemSubcategorias;
+    private CategoriaLinha? linhaParaApagar;
+
+    private bool aCarregar = true;
+    private string? erro;
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarCategoriasAsync();
+    }
+
+    private void LimparMensagens()
+    {
+        erro = null;
+        mensagem = null;
+    }
+
+    private void EditarCategoria(CategoriaLinha linha)
+    {
+        LimparMensagens();
+        linhaParaApagar = null;
+
+        var categoria = linha.Categoria;
+
+        formulario = new CategoriaFormulario
+        {
+            Id = categoria.CategoriaId,
+            Nome = categoria.CategoriaNome,
+            Descricao = categoria.CategoriaDescricao,
+            ImagemUrl = categoria.CategoriaImagemURL,
+            PaiId = categoria.CategoriaPaiId,
+            Ativa = categoria.CategoriaAtiva
+        };
+
+        formularioTemSubcategorias = linha.NumeroSubcategorias > 0;
+    }
+
+    private void CancelarEdicao()
+    {
+        LimparMensagens();
+        formulario = new CategoriaFormulario();
+        formularioTemSubcategorias = false;
+    }
+
+    // Cria uma categoria nova ou grava as alterações à categoria que se está a editar
+    private async Task GuardarAsync()
+    {
+        LimparMensagens();
+
+        var nome = formulario.Nome.Trim();
+
+        // regras da hierarquia: só há dois níveis (categoria principal e subcategoria)
+        if (formulario.PaiId != null)
+        {
+            if (formulario.PaiId == formulario.Id)
+            {
+                erro = "Uma categoria não pode ser subcategoria de si própria.";
+                return;
+            }
+
+            var paiEPrincipal = await Db.Categorias
+                .AnyAsync(c => c.CategoriaId == formulario.PaiId && c.CategoriaPaiId == null);
+
+            if (!paiEPrincipal)
+            {
+                erro = "A categoria principal escolhida não existe ou já é uma subcategoria.";
+                return;
+            }
+
+            if (formularioTemSubcategorias)
+            {
+                erro = "Uma categoria com subcategorias não pode passar a ser subcategoria.";
+                return;
+            }
+        }
+
+        // o nome tem de ser único dentro do mesmo nível
+        var jaExiste = await Db.Categorias.AnyAsync(c =>
+            c.CategoriaNome == nome &&
+            c.CategoriaPaiId == formulario.PaiId &&
+            c.CategoriaId != formulario.Id);
+
+        if (jaExiste)
+        {
+            erro = "Já existe uma categoria com este nome neste nível.";
+            return;
+        }
+
+        if (formulario.Id == 0)
+        {
+            Db.Categorias.Add(new Categoria
+            {
+                CategoriaNome = nome,
+                CategoriaDescricao = formulario.Descricao,
+                CategoriaImagemURL = formulario.ImagemUrl,
+                CategoriaPaiId = formulario.PaiId,
+                CategoriaAtiva = formulario.Ativa
+            });
+
+            mensagem = "Categoria \"" + nome + "\" criada.";
+        }
+        else
+        {
+            var categoria = await Db.Categorias.FirstOrDefaultAsync(c => c.CategoriaId == formulario.Id);
+
+            if (categoria == null)
+            {
+                erro = "A categoria já não existe.";
+                await CarregarCategoriasAsync();
+                return;
+            }
+
+            categoria.CategoriaNome = nome;
+            categoria.CategoriaDescricao = formulario.Descricao;
+            categoria.CategoriaImagemURL = formulario.ImagemUrl;
+            categoria.CategoriaPaiId = formulario.PaiId;
+            categoria.CategoriaAtiva = formulario.Ativa;
+
+            mensagem = "Categoria \"" + nome + "\" atualizada.";
+        }
+
+        await Db.SaveChangesAsync();
+
+        formulario = new CategoriaFormulario();
+        formularioTemSubcategorias = false;
+        await CarregarCategoriasAsync();
+    }
+
+    // Ativar ou desativar: uma categoria inativa deixa de aparecer aos clientes
+    private async Task AlternarAtivaAsync(int id)
+    {
+        LimparMensagens();
+
+        var categoria = await Db.Categorias.FirstOrDefaultAsync(c => c.CategoriaId == id);
+
+        if (categoria == null)
+        {
+            erro = "A categoria já não existe.";
+        }
+        else
+        {
+            categoria.CategoriaAtiva = !categoria.CategoriaAtiva;
+            await Db.SaveChangesAsync();
+
+            mensagem = "Categoria \"" + categoria.CategoriaNome + "\" " +
+                       (categoria.CategoriaAtiva ? "ativada." : "desativada.");
+        }
+
+        await CarregarCategoriasAsync();
+    }
+
+    private void PedirConfirmacaoApagar(CategoriaLinha linha)
+    {
+        LimparMensagens();
+        linhaParaApagar = linha;
+    }
+
+    // Só se apaga uma categoria sem subcategorias e sem versões associadas
+    private async Task ApagarAsync()
+    {
+        LimparMensagens();
+
+        if (linhaParaApagar == null)
+        {
+            return;
+        }
+
+        if (linhaParaApagar.NumeroSubcategorias > 0)
+        {
+            erro = "Não pode apagar uma categoria que tem subcategorias.";
+        }
+        else if (linhaParaApagar.NumeroVersoes > 0)
+        {
+            erro = "Não pode apagar uma categoria que tem versões associadas. Pode desativá-la.";
+        }
+        else
+        {
+            var categoria = await Db.Categorias
+                .FirstOrDefaultAsync(c => c.CategoriaId == linhaParaApagar.Categoria.CategoriaId);
+
+            if (categoria != null)
+            {
+                Db.Categorias.Remove(categoria);
+                await Db.SaveChangesAsync();
+                mensagem = "Categoria \"" + categoria.CategoriaNome + "\" apagada.";
+            }
+        }
+
+        linhaParaApagar = null;
+        await CarregarCategoriasAsync();
+    }
+
+    private async Task CarregarCategoriasAsync()
+    {
+        aCarregar = true;
+
+        try
+        {
+            var lista = await Db.Categorias
+                .AsNoTracking()
+                .Select(c => new CategoriaLinha
+                {
+                    Categoria = c,
+                    NomePai = c.CategoriaPai != null ? c.CategoriaPai.CategoriaNome : null,
+                    NumeroVersoes = c.CategoriasVersoes.Count,
+                    NumeroSubcategorias = c.SubCategorias.Count
+                })
+                .ToListAsync();
+
+            // as subcategorias ficam logo a seguir à categoria principal
+            linhas = lista
+                .OrderBy(l => l.Categoria.CategoriaPaiId ?? l.Categoria.CategoriaId)
+                .ThenBy(l => l.Categoria.CategoriaPaiId != null)
+                .ThenBy(l => l.Categoria.CategoriaNome)
+                .ToList();
+
+            principais = linhas
+                .Where(l => l.Categoria.CategoriaPaiId == null)
+                .Select(l => l.Categoria)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            erro = "Não foi possível carregar as categorias.";
+            linhas.Clear();
+        }
+        finally
+        {
+            aCarregar = false;
+        }
+    }
+}

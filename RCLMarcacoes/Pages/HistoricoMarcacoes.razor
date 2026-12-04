@@ -1,0 +1,89 @@
+@page "/marcacoes"
+
+@using MnityCars.Shared.Dtos
+@using RCLAPI
+@using RCLComum.Services
+
+@inject ApiService Api
+@inject SessaoService Sessao
+
+<PageTitle>As minhas marcações - Mnity Cars</PageTitle>
+
+<h2 class="titulo-seccao">As minhas marcações</h2>
+
+@if (!Sessao.EstaAutenticado)
+{
+    <p class="aviso">Para ver as suas marcações tem de entrar na sua conta.</p>
+    <a class="botao botao-link" href="login?returnUrl=/marcacoes">Entrar</a>
+}
+else if (erro != null)
+{
+    <p class="erro">@erro</p>
+}
+else if (marcacoes == null)
+{
+    <p>A carregar...</p>
+}
+else if (marcacoes.Count == 0)
+{
+    <p class="nota">Ainda não fez nenhuma marcação de test drive.</p>
+    <a class="botao botao-link" href="/">Ver o catálogo</a>
+}
+else
+{
+    @foreach (var marcacao in marcacoes)
+    {
+        <div class="cartao-marcacao">
+            <div class="cartao-marcacao-topo">
+                <strong>@marcacao.DataPretendida.ToString("dd/MM/yyyy HH:mm")</strong>
+                <span class="estado estado-@marcacao.Estado.ToLower()">@marcacao.Estado</span>
+            </div>
+
+            <div class="cartao-marcacao-info">@marcacao.ConcessionarioNome</div>
+
+            <ul>
+                @foreach (var viatura in marcacao.Viaturas)
+                {
+                    <li>@viatura.ModeloNome @viatura.VersaoNome (@viatura.ViaturaCodigoInterno)</li>
+                }
+            </ul>
+
+            @if (!string.IsNullOrEmpty(marcacao.Observacoes))
+            {
+                <div class="cartao-marcacao-info">Observações: @marcacao.Observacoes</div>
+            }
+
+            @if (marcacao.DataEnvioDocumentos != null)
+            {
+                <div class="cartao-marcacao-info">
+                    Documentos enviados em @marcacao.DataEnvioDocumentos.Value.ToString("dd/MM/yyyy")
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    private List<MarcacaoDto>? marcacoes;
+    private string? erro;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // sem login não há histórico para mostrar
+        if (!Sessao.EstaAutenticado)
+        {
+            return;
+        }
+
+        var (sucesso, lista, mensagem) = await Api.ObterHistoricoAsync(Sessao.Token!);
+
+        if (sucesso)
+        {
+            marcacoes = lista;
+        }
+        else
+        {
+            erro = mensagem;
+        }
+    }
+}

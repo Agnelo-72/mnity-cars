@@ -1,0 +1,319 @@
+@page "/"
+
+@using System.Globalization
+@using MnityCars.Shared.Dtos
+@using RCLAPI
+@using RCLComum.Components
+@using RCLComum.Services
+
+@inject ApiService Api
+@inject MarcacaoEmCursoService EmCurso
+@inject NavigationManager Navegacao
+
+<PageTitle>Mnity Cars</PageTitle>
+
+@if (erro != null)
+{
+    <p class="erro">@erro</p>
+}
+else if (modelos == null)
+{
+    <p>A carregar...</p>
+}
+else
+{
+    @* Duas formas de navegar no catálogo: por modelo ou por categoria *@
+    <div class="separadores">
+        <button type="button" class="separador @(modo == "modelo" ? "ativo" : "")" @onclick='() => MudarModo("modelo")'>Por modelo</button>
+        <button type="button" class="separador @(modo == "categoria" ? "ativo" : "")" @onclick='() => MudarModo("categoria")'>Por categoria</button>
+    </div>
+
+    @if (modo == "modelo")
+    {
+        @* 1.º friso: modelos *@
+        <h2 class="titulo-seccao">Modelos</h2>
+
+        <Friso TItem="ModeloDto" Itens="modelos" Selecionado="modeloSelecionado" AoSelecionar="EscolherModelo">
+            <Conteudo Context="modelo">
+                <Imagem Src="@modelo.ModeloImagemURL" Alt="@modelo.ModeloNome" />
+                <span class="friso-nome">@modelo.ModeloNome</span>
+            </Conteudo>
+        </Friso>
+    }
+    else
+    {
+        @* 1.º friso: categorias principais *@
+        <h2 class="titulo-seccao">Categorias</h2>
+
+        <Friso TItem="CategoriaDto" Itens="categorias" Selecionado="categoriaSelecionada" AoSelecionar="EscolherCategoria">
+            <Conteudo Context="categoria">
+                <Imagem Src="@categoria.CategoriaImagemURL" Alt="@categoria.CategoriaNome" />
+                <span class="friso-nome">@categoria.CategoriaNome</span>
+            </Conteudo>
+        </Friso>
+
+        @* friso extra: subcategorias da categoria escolhida (só aparece se existirem) *@
+        @if (subcategorias.Count > 0)
+        {
+            <h2 class="titulo-seccao">Subcategorias de @categoriaSelecionada?.CategoriaNome</h2>
+
+            <Friso TItem="CategoriaDto" Itens="subcategorias" Selecionado="subcategoriaSelecionada" AoSelecionar="EscolherSubcategoria">
+                <Conteudo Context="subcategoria">
+                    <Imagem Src="@subcategoria.CategoriaImagemURL" Alt="@subcategoria.CategoriaNome" />
+                    <span class="friso-nome">@subcategoria.CategoriaNome</span>
+                </Conteudo>
+            </Friso>
+        }
+    }
+
+    @* friso das versões: do modelo escolhido ou da categoria escolhida *@
+    @if (versoes != null)
+    {
+        <h2 class="titulo-seccao">@tituloVersoes</h2>
+
+        @if (versoes.Count == 0)
+        {
+            <p class="nota">Não há versões disponíveis.</p>
+        }
+        else
+        {
+            <Friso TItem="VersaoDto" Itens="versoes" Selecionado="versaoSelecionada" AoSelecionar="EscolherVersao">
+                <Conteudo Context="versao">
+                    <Imagem Src="@versao.VersaoImagemURL" Alt="@versao.VersaoNome" />
+                    @if (modo == "categoria")
+                    {
+                        <span class="friso-detalhe">@versao.ModeloNome</span>
+                    }
+                    <span class="friso-nome">@versao.VersaoNome</span>
+                    <span class="friso-preco">@versao.VersaoPreco.ToString("C0", cultura)</span>
+                </Conteudo>
+            </Friso>
+        }
+    }
+
+    @* Detalhe da versão escolhida: características e concessionários *@
+    @if (detalhe != null)
+    {
+        <div class="detalhe">
+            <Imagem Src="@detalhe.VersaoImagemURL" Alt="@detalhe.VersaoNome" />
+
+            <div class="detalhe-texto">
+                <h2>@detalhe.ModeloNome @detalhe.VersaoNome</h2>
+                <p class="detalhe-preco">@detalhe.VersaoPreco.ToString("C0", cultura)</p>
+                <p class="detalhe-tipo">@detalhe.TipoViatura &middot; @detalhe.TipoEnergia</p>
+                <p>@detalhe.VersaoDescricao</p>
+
+                <table class="caracteristicas">
+                    @foreach (var caracteristica in detalhe.Caracteristicas)
+                    {
+                        <tr>
+                            <td>@caracteristica.Nome</td>
+                            <td>@caracteristica.Valor</td>
+                        </tr>
+                    }
+                </table>
+            </div>
+        </div>
+
+        @* friso dos concessionários onde a versão está disponível *@
+        <h2 class="titulo-seccao">Concessionários com esta versão</h2>
+
+        <Friso TItem="ConcessionarioDto" Itens="detalhe.Concessionarios" Selecionado="concessionarioSelecionado" AoSelecionar="EscolherConcessionario">
+            <Conteudo Context="concessionario">
+                <span class="friso-nome">@concessionario.Nome</span>
+                <span class="friso-detalhe">@concessionario.Localidade</span>
+                <span class="friso-detalhe">@concessionario.Morada</span>
+            </Conteudo>
+        </Friso>
+
+        @* Viaturas disponíveis no concessionário escolhido *@
+        @if (concessionarioSelecionado == null)
+        {
+            <p class="nota">Escolha um concessionário para ver as viaturas disponíveis para test drive.</p>
+        }
+        else if (viaturas != null)
+        {
+            <h2 class="titulo-seccao">Viaturas disponíveis em @concessionarioSelecionado.Nome</h2>
+
+            @if (aviso != null)
+            {
+                <p class="erro">@aviso</p>
+            }
+
+            @if (viaturas.Count == 0)
+            {
+                <p class="nota">Neste momento não há viaturas desta versão disponíveis para test drive.</p>
+            }
+            else
+            {
+                <div class="viaturas">
+                    @foreach (var viatura in viaturas)
+                    {
+                        <div class="viatura">
+                            <div class="viatura-codigo">@viatura.ViaturaCodigoInterno</div>
+                            <div class="viatura-info">@(viatura.ViaturaMatricula ?? "Sem matrícula")</div>
+                            <div class="viatura-info">Ano @viatura.ViaturaAno &middot; @viatura.ViaturaQuilometragem.ToString("N0", cultura) km</div>
+                            <button type="button" class="botao" @onclick="() => MarcarTestDrive(viatura)">Marcar test drive</button>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    }
+
+    @* Viatura em destaque, escolhida ao acaso pela API *@
+    @if (destaque != null)
+    {
+        <h2 class="titulo-seccao">A nossa sugestão</h2>
+
+        <div class="sugestao">
+            <Imagem Src="@destaque.VersaoImagemURL" Alt="@destaque.VersaoNome" />
+
+            <div class="sugestao-texto">
+                <span class="sugestao-titulo">@destaque.ModeloNome @destaque.VersaoNome</span>
+                <span class="friso-preco">@destaque.VersaoPreco.ToString("C0", cultura)</span>
+                <span class="detalhe-tipo">@destaque.TipoViatura &middot; @destaque.TipoEnergia</span>
+                <button type="button" class="botao" @onclick="VerSugestao">Ver esta versão</button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private static readonly CultureInfo cultura = new CultureInfo("pt-PT");
+
+    // "modelo" ou "categoria": o separador que está ativo
+    private string modo = "modelo";
+
+    private List<ModeloDto>? modelos;
+    private List<CategoriaDto> categorias = new();
+    private List<CategoriaDto> subcategorias = new();
+    private List<VersaoDto>? versoes;
+    private ModeloDto? modeloSelecionado;
+    private CategoriaDto? categoriaSelecionada;
+    private CategoriaDto? subcategoriaSelecionada;
+    private VersaoDto? versaoSelecionada;
+    private VersaoDetalheDto? detalhe;
+    private ConcessionarioDto? concessionarioSelecionado;
+    private List<ViaturaDto>? viaturas;
+    private VersaoDto? destaque;
+    private string tituloVersoes = string.Empty;
+    private string? aviso;
+    private string? erro;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            modelos = await Api.ObterModelosAsync();
+            categorias = await Api.ObterCategoriasAsync();
+            destaque = await Api.ObterVersaoDestaqueAsync();
+        }
+        catch (Exception ex)
+        {
+            erro = "Não foi possível contactar a API: " + ex.Message;
+        }
+    }
+
+    // limpa o que depende da versão escolhida (detalhe, concessionário e viaturas)
+    private void LimparDaVersaoParaBaixo()
+    {
+        versaoSelecionada = null;
+        detalhe = null;
+        concessionarioSelecionado = null;
+        viaturas = null;
+        aviso = null;
+    }
+
+    // troca de separador e recomeça a escolha
+    private void MudarModo(string novoModo)
+    {
+        modo = novoModo;
+
+        modeloSelecionado = null;
+        categoriaSelecionada = null;
+        subcategoriaSelecionada = null;
+        subcategorias = new List<CategoriaDto>();
+        versoes = null;
+        LimparDaVersaoParaBaixo();
+    }
+
+    // ao escolher um modelo, vão buscar-se as suas versões
+    private async Task EscolherModelo(ModeloDto modelo)
+    {
+        modeloSelecionado = modelo;
+        LimparDaVersaoParaBaixo();
+        tituloVersoes = "Versões do " + modelo.ModeloNome;
+        versoes = await Api.ObterVersoesPorModeloAsync(modelo.ModeloId);
+    }
+
+    // ao escolher uma categoria, vão buscar-se as subcategorias (se houver) e as versões
+    private async Task EscolherCategoria(CategoriaDto categoria)
+    {
+        categoriaSelecionada = categoria;
+        subcategoriaSelecionada = null;
+        LimparDaVersaoParaBaixo();
+
+        subcategorias = await Api.ObterCategoriasAsync(categoria.CategoriaId);
+        tituloVersoes = "Versões da categoria " + categoria.CategoriaNome;
+        versoes = await Api.ObterVersoesPorCategoriaAsync(categoria.CategoriaId);
+    }
+
+    // ao escolher uma subcategoria, as versões passam a ser só as dela
+    private async Task EscolherSubcategoria(CategoriaDto subcategoria)
+    {
+        subcategoriaSelecionada = subcategoria;
+        LimparDaVersaoParaBaixo();
+
+        tituloVersoes = "Versões da subcategoria " + subcategoria.CategoriaNome;
+        versoes = await Api.ObterVersoesPorCategoriaAsync(subcategoria.CategoriaId);
+    }
+
+    // ao escolher uma versão, vão buscar-se as características e os concessionários
+    private async Task EscolherVersao(VersaoDto versao)
+    {
+        versaoSelecionada = versao;
+        concessionarioSelecionado = null;
+        viaturas = null;
+        aviso = null;
+        detalhe = await Api.ObterDetalhesVersaoAsync(versao.VersaoId);
+    }
+
+    // ao escolher um concessionário, vão buscar-se as viaturas disponíveis dessa versão
+    private async Task EscolherConcessionario(ConcessionarioDto concessionario)
+    {
+        concessionarioSelecionado = concessionario;
+        aviso = null;
+        viaturas = await Api.ObterViaturasDisponiveisAsync(versaoSelecionada!.VersaoId, concessionario.ConcessionarioId);
+    }
+
+    // junta a viatura à marcação em curso e vai para a página da marcação
+    private void MarcarTestDrive(ViaturaDto viatura)
+    {
+        aviso = EmCurso.Adicionar(viatura);
+
+        if (aviso == null)
+        {
+            Navegacao.NavigateTo("marcacao");
+        }
+    }
+
+    // "Ver esta versão" na sugestão: escolhe o modelo e a versão nos frisos, como se o utilizador o tivesse feito
+    private async Task VerSugestao()
+    {
+        var modelo = modelos?.FirstOrDefault(m => m.ModeloId == destaque!.ModeloId);
+        if (modelo == null)
+        {
+            return;
+        }
+
+        MudarModo("modelo");
+        await EscolherModelo(modelo);
+
+        var versao = versoes?.FirstOrDefault(v => v.VersaoId == destaque!.VersaoId);
+        if (versao != null)
+        {
+            await EscolherVersao(versao);
+        }
+    }
+}

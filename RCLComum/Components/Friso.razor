@@ -1,0 +1,61 @@
+@typeparam TItem
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Friso deslizante genérico: mostra uma lista de itens numa linha, com setas para deslizar.
+   Quem usa o componente define o aspeto de cada item (Conteudo) e o que acontece ao clicar. *@
+
+<div class="friso">
+    <button type="button" class="friso-seta" aria-label="Anterior" @onclick="() => Deslizar(-1)">&#8249;</button>
+
+    <div class="friso-lista" @ref="lista">
+        @foreach (var item in Itens)
+        {
+            <div class="friso-item @(EstaSelecionado(item) ? "selecionado" : "")"
+                 @onclick="() => AoSelecionar.InvokeAsync(item)">
+                @Conteudo(item)
+            </div>
+        }
+    </div>
+
+    <button type="button" class="friso-seta" aria-label="Seguinte" @onclick="() => Deslizar(1)">&#8250;</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IEnumerable<TItem> Itens { get; set; } = new List<TItem>();
+
+    // como se desenha cada item
+    [Parameter, EditorRequired]
+    public RenderFragment<TItem> Conteudo { get; set; } = default!;
+
+    // item escolhido (fica com a moldura destacada)
+    [Parameter]
+    public TItem? Selecionado { get; set; }
+
+    [Parameter]
+    public EventCallback<TItem> AoSelecionar { get; set; }
+
+    private ElementReference lista;
+    private IJSObjectReference? modulo;
+
+    private bool EstaSelecionado(TItem item)
+    {
+        return EqualityComparer<TItem>.Default.Equals(item, Selecionado);
+    }
+
+    // O deslocamento é feito em JavaScript (friso.js), que a RCL disponibiliza em _content/RCLComum
+    private async Task Deslizar(int direcao)
+    {
+        modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/RCLComum/friso.js");
+        await modulo.InvokeVoidAsync("deslizar", lista, direcao * 300);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (modulo != null)
+        {
+            await modulo.DisposeAsync();
+        }
+    }
+}

@@ -1,0 +1,644 @@
+@page "/utilizadores"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using MnityCars.Data
+@using MnityCars.Data.Entities
+@using MnityCars.Data.Enums
+@using MnityCars.Data.Identity
+
+@attribute [Authorize(Roles = Roles.Gestao)]
+
+@inject ApplicationDbContext Db
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Utilizadores - Mnity Cars</PageTitle>
+
+<h1>Utilizadores</h1>
+
+<p class="text-muted">
+    Gerir os perfis dos utilizadores. O perfil <strong>Funcionário</strong> só é atribuído ou retirado
+    por um administrador. O perfil <strong>Cliente</strong> pode ser gerido por funcionários e administradores.
+    Ninguém pode alterar, bloquear ou apagar a sua própria conta.
+</p>
+
+@if (!string.IsNullOrEmpty(erro))
+{
+    <div class="alert alert-danger">@erro</div>
+}
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-success">@mensagem</div>
+}
+
+@* Só o administrador cria contas de funcionário *@
+@if (souAdministrador)
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Novo funcionário</h5>
+
+            <EditForm Model="formulario" OnValidSubmit="CriarFuncionarioAsync">
+                <DataAnnotationsValidator />
+
+                <div class="row g-3">
+
+                    <div class="col-md-4">
+                        <label class="form-label">Nome</label>
+                        <InputText class="form-control" @bind-Value="formulario.Nome" />
+                        <ValidationMessage For="() => formulario.Nome" class="text-danger" />
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Email</label>
+                        <InputText class="form-control" @bind-Value="formulario.Email" />
+                        <ValidationMessage For="() => formulario.Email" class="text-danger" />
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label">Password</label>
+                        <InputText type="password" class="form-control" @bind-Value="formulario.Password" />
+                        <ValidationMessage For="() => formulario.Password" class="text-danger" />
+                    </div>
+
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-primary">Criar funcionário</button>
+                        <small class="text-muted ms-2">
+                            A password precisa de 6 caracteres, com maiúscula, minúscula, número e símbolo.
+                        </small>
+                    </div>
+
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@* Pedido de confirmação antes de apagar *@
+@if (linhaParaApagar != null)
+{
+    <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <span>
+            Tem a certeza de que quer apagar o utilizador
+            <strong>@linhaParaApagar.Nome</strong> (@linhaParaApagar.Email)? Esta ação não se pode desfazer.
+        </span>
+
+        <span class="d-flex gap-2">
+            <button class="btn btn-sm btn-danger" @onclick="ApagarAsync">Apagar</button>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => linhaParaApagar = null">Cancelar</button>
+        </span>
+    </div>
+}
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <h5 class="card-title">Pesquisar utilizadores</h5>
+
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label">Pesquisa</label>
+                <input class="form-control" @bind="termoPesquisa" @bind:event="oninput"
+                       @bind:after="AplicarFiltro" placeholder="Nome ou email..." />
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label">Perfil</label>
+                <select class="form-select" @bind="filtroPerfil" @bind:after="AplicarFiltro">
+                    <option value="Todos">Todos</option>
+                    <option value="Administrador">Administradores</option>
+                    <option value="Funcionario">Funcionários</option>
+                    <option value="Cliente">Clientes</option>
+                    <option value="Sem">Sem perfil</option>
+                </select>
+            </div>
+
+            <div class="col-md-2 d-flex align-items-end justify-content-end">
+                <span class="text-muted">Total: @linhas.Count</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (aCarregar)
+{
+    <p>A carregar utilizadores...</p>
+}
+else if (linhas.Count == 0)
+{
+    <div class="alert alert-info">Não foram encontrados utilizadores.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Utilizador</th>
+                    <th>Perfis</th>
+                    <th>Conta</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var linha in linhas)
+                {
+                    <tr>
+                        <td>
+                            <strong>@linha.Nome</strong>
+                            <br />
+                            <small class="text-muted">@linha.Email</small>
+                        </td>
+
+                        <td>
+                            @if (linha.Papeis.Count == 0)
+                            {
+                                <span class="badge bg-light text-dark border">Sem perfil</span>
+                            }
+
+                            @foreach (var papel in linha.Papeis)
+                            {
+                                @if (papel == Roles.Administrador)
+                                {
+                                    <span class="badge bg-dark">Administrador</span>
+                                }
+                                else if (papel == Roles.Funcionario)
+                                {
+                                    <span class="badge bg-primary">Funcionário</span>
+                                }
+                                else if (papel == Roles.Cliente)
+                                {
+                                    <span class="badge bg-info text-dark">
+                                        Cliente@(linha.EstadoCliente != null ? " - " + linha.EstadoCliente : "")
+                                    </span>
+                                }
+                            }
+                        </td>
+
+                        <td>
+                            @if (linha.Bloqueado)
+                            {
+                                <span class="badge bg-danger">Bloqueada</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">Ativa</span>
+                            }
+                        </td>
+
+                        <td>
+                            @if (linha.Id == idAtual)
+                            {
+                                <small class="text-muted">A sua conta: não pode ser alterada aqui.</small>
+                            }
+                            else if (linha.Papeis.Contains(Roles.Administrador))
+                            {
+                                <small class="text-muted">Administrador: não se gere nesta página.</small>
+                            }
+                            else
+                            {
+                                <div class="d-flex flex-wrap gap-1">
+
+                                    @* o perfil de funcionário é só do administrador *@
+                                    @if (souAdministrador)
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary"
+                                                @onclick="() => AlternarPerfilAsync(linha, Roles.Funcionario)">
+                                            @(linha.Papeis.Contains(Roles.Funcionario) ? "Retirar perfil de Funcionário" : "Dar perfil de Funcionário")
+                                        </button>
+                                    }
+
+                                    @* o perfil de cliente é do administrador e do funcionário *@
+                                    <button class="btn btn-sm btn-outline-info"
+                                            @onclick="() => AlternarPerfilAsync(linha, Roles.Cliente)">
+                                        @(linha.Papeis.Contains(Roles.Cliente) ? "Retirar perfil de Cliente" : "Dar perfil de Cliente")
+                                    </button>
+
+                                    @if (souAdministrador)
+                                    {
+                                        <button class="btn btn-sm btn-outline-warning"
+                                                @onclick="() => AlternarBloqueioAsync(linha)">
+                                            @(linha.Bloqueado ? "Desbloquear" : "Bloquear")
+                                        </button>
+
+                                        <button class="btn btn-sm btn-outline-danger"
+                                                @onclick="() => PedirConfirmacaoApagar(linha)">
+                                            Apagar
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    // Dados do formulário de novo funcionário
+    private class FuncionarioFormulario
+    {
+        [Required(ErrorMessage = "O nome é obrigatório.")]
+        [MaxLength(200, ErrorMessage = "O nome pode ter no máximo 200 caracteres.")]
+        public string Nome { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "O email é obrigatório.")]
+        [EmailAddress(ErrorMessage = "O email não é válido.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "A password é obrigatória.")]
+        public string Password { get; set; } = string.Empty;
+    }
+
+    // Uma linha da tabela: o utilizador, os seus perfis e o estado
+    private class UtilizadorLinha
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Nome { get; set; } = string.Empty;
+        public string? Email { get; set; }
+        public List<string> Papeis { get; set; } = new();
+        public ClienteEstado? EstadoCliente { get; set; }
+        public bool Bloqueado { get; set; }
+    }
+
+    private List<UtilizadorLinha> todas = new();
+    private List<UtilizadorLinha> linhas = new();
+    private FuncionarioFormulario formulario = new();
+    private UtilizadorLinha? linhaParaApagar;
+
+    private string termoPesquisa = string.Empty;
+    private string filtroPerfil = "Todos";
+
+    // quem está a usar a página (vem da sessão, não do browser)
+    private string idAtual = string.Empty;
+    private bool souAdministrador;
+
+    private bool aCarregar = true;
+    private string? erro;
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var estado = await AuthState.GetAuthenticationStateAsync();
+            idAtual = UserManager.GetUserId(estado.User) ?? string.Empty;
+            souAdministrador = estado.User.IsInRole(Roles.Administrador);
+
+            await CarregarUtilizadoresAsync();
+        }
+        catch (Exception)
+        {
+            erro = "Ocorreu um erro ao carregar os utilizadores.";
+            aCarregar = false;
+        }
+    }
+
+    private void LimparMensagens()
+    {
+        erro = null;
+        mensagem = null;
+    }
+
+    // Cria uma conta de funcionário (só o administrador)
+    private async Task CriarFuncionarioAsync()
+    {
+        LimparMensagens();
+
+        if (!souAdministrador)
+        {
+            erro = "Só um administrador pode criar contas de funcionário.";
+            return;
+        }
+
+        var email = formulario.Email.Trim();
+
+        if (await UserManager.FindByEmailAsync(email) != null)
+        {
+            erro = "Já existe um utilizador com este email.";
+            return;
+        }
+
+        var utilizador = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            Nome = formulario.Nome.Trim(),
+            EmailConfirmed = true
+        };
+
+        var resultado = await UserManager.CreateAsync(utilizador, formulario.Password);
+
+        if (!resultado.Succeeded)
+        {
+            erro = string.Join(" ", resultado.Errors.Select(e => e.Description));
+            return;
+        }
+
+        await UserManager.AddToRoleAsync(utilizador, Roles.Funcionario);
+
+        mensagem = "Funcionário " + utilizador.Nome + " criado.";
+        formulario = new FuncionarioFormulario();
+        await CarregarUtilizadoresAsync();
+    }
+
+    // Confirma que quem pede pode mexer neste utilizador. Devolve a mensagem de erro, ou null se pode.
+    private string? VerificarRegras(UtilizadorLinha linha)
+    {
+        if (linha.Id == idAtual)
+        {
+            return "Não pode alterar, bloquear nem apagar a sua própria conta.";
+        }
+
+        if (linha.Papeis.Contains(Roles.Administrador))
+        {
+            return "Os administradores não se gerem nesta página.";
+        }
+
+        return null;
+    }
+
+    // Dá ou retira um perfil (Funcionário ou Cliente)
+    private async Task AlternarPerfilAsync(UtilizadorLinha linha, string perfil)
+    {
+        LimparMensagens();
+
+        var problema = VerificarRegras(linha);
+
+        if (problema != null)
+        {
+            erro = problema;
+            return;
+        }
+
+        // só o administrador gere o perfil de funcionário
+        if (perfil == Roles.Funcionario && !souAdministrador)
+        {
+            erro = "Só um administrador pode atribuir ou retirar o perfil de funcionário.";
+            return;
+        }
+
+        var utilizador = await UserManager.FindByIdAsync(linha.Id);
+
+        if (utilizador == null)
+        {
+            erro = "O utilizador já não existe.";
+            await CarregarUtilizadoresAsync();
+            return;
+        }
+
+        var jaTem = await UserManager.IsInRoleAsync(utilizador, perfil);
+        IdentityResult resultado;
+
+        if (jaTem)
+        {
+            resultado = await UserManager.RemoveFromRoleAsync(utilizador, perfil);
+
+            // ao retirar o perfil de cliente, o registo de cliente fica inativo (as marcações guardam-se)
+            if (resultado.Succeeded && perfil == Roles.Cliente)
+            {
+                var cliente = await Db.Clientes.FirstOrDefaultAsync(c => c.UtilizadorId == utilizador.Id);
+
+                if (cliente != null)
+                {
+                    cliente.ClienteEstado = ClienteEstado.Inativo;
+                    await Db.SaveChangesAsync();
+                }
+            }
+        }
+        else
+        {
+            resultado = await UserManager.AddToRoleAsync(utilizador, perfil);
+
+            // ao dar o perfil de cliente, cria-se (ou volta a abrir) o registo de cliente, como Pendente
+            if (resultado.Succeeded && perfil == Roles.Cliente)
+            {
+                var cliente = await Db.Clientes.FirstOrDefaultAsync(c => c.UtilizadorId == utilizador.Id);
+
+                if (cliente == null)
+                {
+                    Db.Clientes.Add(new Cliente
+                    {
+                        UtilizadorId = utilizador.Id,
+                        ClienteEstado = ClienteEstado.Pendente
+                    });
+                }
+                else
+                {
+                    cliente.ClienteEstado = ClienteEstado.Pendente;
+                }
+
+                await Db.SaveChangesAsync();
+            }
+        }
+
+        if (resultado.Succeeded)
+        {
+            mensagem = "Perfil de " + perfil +
+                       (jaTem ? " retirado a " : " atribuído a ") + utilizador.Nome + ".";
+        }
+        else
+        {
+            erro = string.Join(" ", resultado.Errors.Select(e => e.Description));
+        }
+
+        await CarregarUtilizadoresAsync();
+    }
+
+    // Bloquear impede a conta de entrar; desbloquear volta a permitir
+    private async Task AlternarBloqueioAsync(UtilizadorLinha linha)
+    {
+        LimparMensagens();
+
+        var problema = VerificarRegras(linha);
+
+        if (problema != null)
+        {
+            erro = problema;
+            return;
+        }
+
+        if (!souAdministrador)
+        {
+            erro = "Só um administrador pode bloquear ou desbloquear contas.";
+            return;
+        }
+
+        var utilizador = await UserManager.FindByIdAsync(linha.Id);
+
+        if (utilizador == null)
+        {
+            erro = "O utilizador já não existe.";
+        }
+        else
+        {
+            await UserManager.SetLockoutEnabledAsync(utilizador, true);
+
+            if (linha.Bloqueado)
+            {
+                await UserManager.SetLockoutEndDateAsync(utilizador, null);
+                mensagem = "Conta de " + utilizador.Nome + " desbloqueada.";
+            }
+            else
+            {
+                await UserManager.SetLockoutEndDateAsync(utilizador, DateTimeOffset.MaxValue);
+                mensagem = "Conta de " + utilizador.Nome + " bloqueada.";
+            }
+        }
+
+        await CarregarUtilizadoresAsync();
+    }
+
+    private void PedirConfirmacaoApagar(UtilizadorLinha linha)
+    {
+        LimparMensagens();
+        linhaParaApagar = linha;
+    }
+
+    // Só se apaga um utilizador que não tenha marcações
+    private async Task ApagarAsync()
+    {
+        LimparMensagens();
+
+        if (linhaParaApagar == null)
+        {
+            return;
+        }
+
+        var linha = linhaParaApagar;
+        linhaParaApagar = null;
+
+        var problema = VerificarRegras(linha);
+
+        if (problema != null)
+        {
+            erro = problema;
+            return;
+        }
+
+        if (!souAdministrador)
+        {
+            erro = "Só um administrador pode apagar utilizadores.";
+            return;
+        }
+
+        var utilizador = await UserManager.FindByIdAsync(linha.Id);
+
+        if (utilizador == null)
+        {
+            erro = "O utilizador já não existe.";
+            await CarregarUtilizadoresAsync();
+            return;
+        }
+
+        var cliente = await Db.Clientes.FirstOrDefaultAsync(c => c.UtilizadorId == utilizador.Id);
+
+        if (cliente != null)
+        {
+            if (await Db.Marcacoes.AnyAsync(m => m.ClienteId == cliente.ClienteId))
+            {
+                erro = "Não pode apagar um cliente que tem marcações. Pode bloquear a conta.";
+                return;
+            }
+
+            Db.Clientes.Remove(cliente);
+            await Db.SaveChangesAsync();
+        }
+
+        var resultado = await UserManager.DeleteAsync(utilizador);
+
+        if (resultado.Succeeded)
+        {
+            mensagem = "Utilizador " + utilizador.Nome + " apagado.";
+        }
+        else
+        {
+            erro = string.Join(" ", resultado.Errors.Select(e => e.Description));
+        }
+
+        await CarregarUtilizadoresAsync();
+    }
+
+    private async Task CarregarUtilizadoresAsync()
+    {
+        aCarregar = true;
+
+        try
+        {
+            var utilizadores = await Db.Users
+                .AsNoTracking()
+                .OrderBy(u => u.Nome)
+                .ToListAsync();
+
+            // perfis de cada utilizador (ligação entre os utilizadores e os perfis do Identity)
+            var perfis = await (from ligacao in Db.UserRoles
+                                join perfil in Db.Roles on ligacao.RoleId equals perfil.Id
+                                select new { ligacao.UserId, Nome = perfil.Name })
+                               .AsNoTracking()
+                               .ToListAsync();
+
+            var estados = await Db.Clientes
+                .AsNoTracking()
+                .Select(c => new { c.UtilizadorId, c.ClienteEstado })
+                .ToListAsync();
+
+            var agora = DateTimeOffset.UtcNow;
+
+            todas = utilizadores.Select(u => new UtilizadorLinha
+            {
+                Id = u.Id,
+                Nome = u.Nome,
+                Email = u.Email,
+                Papeis = perfis.Where(p => p.UserId == u.Id).Select(p => p.Nome ?? string.Empty).OrderBy(p => p).ToList(),
+                EstadoCliente = estados.Where(e => e.UtilizadorId == u.Id).Select(e => (ClienteEstado?)e.ClienteEstado).FirstOrDefault(),
+                Bloqueado = u.LockoutEnd != null && u.LockoutEnd > agora
+            }).ToList();
+
+            AplicarFiltro();
+        }
+        catch (Exception)
+        {
+            erro = "Não foi possível carregar os utilizadores.";
+            todas.Clear();
+            linhas.Clear();
+        }
+        finally
+        {
+            aCarregar = false;
+        }
+    }
+
+    // Filtra a lista (que é pequena) já carregada em memória
+    private void AplicarFiltro()
+    {
+        IEnumerable<UtilizadorLinha> consulta = todas;
+
+        if (!string.IsNullOrWhiteSpace(termoPesquisa))
+        {
+            var termo = termoPesquisa.Trim();
+
+            consulta = consulta.Where(l =>
+                l.Nome.Contains(termo, StringComparison.OrdinalIgnoreCase) ||
+                (l.Email != null && l.Email.Contains(termo, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (filtroPerfil == "Sem")
+        {
+            consulta = consulta.Where(l => l.Papeis.Count == 0);
+        }
+        else if (filtroPerfil != "Todos")
+        {
+            consulta = consulta.Where(l => l.Papeis.Contains(filtroPerfil));
+        }
+
+        linhas = consulta.ToList();
+    }
+}

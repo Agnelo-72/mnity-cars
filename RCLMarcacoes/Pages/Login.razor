@@ -1,0 +1,70 @@
+@page "/login"
+
+@using Microsoft.AspNetCore.Components.Forms
+@using MnityCars.Shared.Dtos
+@using RCLAPI
+@using RCLComum.Services
+
+@inject ApiService Api
+@inject SessaoService Sessao
+@inject NavigationManager Navegacao
+
+<PageTitle>Entrar - Mnity Cars</PageTitle>
+
+<div class="formulario">
+    <h2>Entrar</h2>
+
+    <EditForm Model="pedido" OnValidSubmit="Entrar">
+        <DataAnnotationsValidator />
+
+        <label>Email</label>
+        <InputText @bind-Value="pedido.Email" />
+        <ValidationMessage For="() => pedido.Email" />
+
+        <label>Password</label>
+        <InputText type="password" @bind-Value="pedido.Password" />
+        <ValidationMessage For="() => pedido.Password" />
+
+        @if (erro != null)
+        {
+            <p class="erro">@erro</p>
+        }
+
+        <button type="submit" class="botao">Entrar</button>
+    </EditForm>
+
+    <p class="formulario-nota">Ainda não tem conta? <a href="registo">Registe-se</a></p>
+</div>
+
+@code {
+    private LoginRequestDto pedido = new();
+    private string? erro;
+
+    // endereço para onde voltar depois do login (por exemplo, a marcação em curso)
+    [SupplyParameterFromQuery]
+    public string? ReturnUrl { get; set; }
+
+    private async Task Entrar()
+    {
+        erro = null;
+
+        var (sucesso, resposta, mensagem) = await Api.LoginAsync(pedido);
+
+        if (!sucesso || resposta == null)
+        {
+            erro = mensagem;
+            return;
+        }
+
+        Sessao.Iniciar(resposta.Token, resposta.Nome, resposta.Roles, resposta.Expiracao);
+
+        // só se aceita um endereço do próprio site (começa por "/" e não por "//")
+        var destino = "/";
+        if (!string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith("/") && !ReturnUrl.StartsWith("//"))
+        {
+            destino = ReturnUrl;
+        }
+
+        Navegacao.NavigateTo(destino);
+    }
+}

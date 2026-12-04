@@ -1,0 +1,17 @@
+@* Imagem com substituição: se o caminho estiver vazio, ou se a imagem não carregar,
+   mostra a imagem "Sem imagem" em vez do ícone de imagem partida. *@
+
+<img src="@(string.IsNullOrWhiteSpace(Src) ? SemImagem : Src)"
+     alt="@Alt"
+     onerror="this.onerror=null; this.src='@SemImagem'" />
+
+@code {
+    private const string SemImagem = "_content/RCLComum/img/sem-imagem.svg";
+
+    // caminho da imagem (por exemplo, images/modelos/mnity-city.jpg)
+    [Parameter]
+    public string? Src { get; set; }
+
+    [Parameter]
+    public string? Alt { get; set; }
+}

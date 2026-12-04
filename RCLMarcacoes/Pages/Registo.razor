@@ -1,0 +1,87 @@
+@page "/registo"
+
+@using Microsoft.AspNetCore.Components.Forms
+@using MnityCars.Shared.Dtos
+@using RCLAPI
+
+@inject ApiService Api
+
+<PageTitle>Registar - Mnity Cars</PageTitle>
+
+<div class="formulario">
+    <h2>Criar conta de cliente</h2>
+
+    @if (registado)
+    {
+        <p class="sucesso"><strong>Conta criada, @pedido.Nome!</strong></p>
+        <p>
+            Registo efetuado com sucesso!
+            Em breve a sua conta será ativada. Obrigado!
+        </p>
+        <p>Enquanto isso, fique à vontade para explorar o catálogo.</p>
+        <a class="botao botao-link" href="/">Explorar o catálogo</a>
+        <a class="botao botao-link botao-secundario" href="login">Entrar</a>
+    }
+    else
+    {
+        <EditForm Model="pedido" OnValidSubmit="Registar">
+            <DataAnnotationsValidator />
+
+            <label>Nome</label>
+            <InputText @bind-Value="pedido.Nome" />
+            <ValidationMessage For="() => pedido.Nome" />
+
+            <label>Email</label>
+            <InputText @bind-Value="pedido.Email" />
+            <ValidationMessage For="() => pedido.Email" />
+
+            <label>Password</label>
+            <p class="dica">Pelo menos 6 caracteres, com maiúscula, minúscula, número e símbolo (por exemplo, !).</p>
+            <InputText type="password" @bind-Value="pedido.Password" />
+            <ValidationMessage For="() => pedido.Password" />
+
+            <label>NIF</label>
+            <InputText @bind-Value="pedido.Nif" />
+            <ValidationMessage For="() => pedido.Nif" />
+
+            <label>Telefone</label>
+            <InputText @bind-Value="pedido.Telefone" />
+            <ValidationMessage For="() => pedido.Telefone" />
+
+            <label>Morada</label>
+            <InputText @bind-Value="pedido.Morada" />
+            <ValidationMessage For="() => pedido.Morada" />
+
+            @if (erro != null)
+            {
+                <p class="erro">@erro</p>
+            }
+
+            <button type="submit" class="botao">Registar</button>
+        </EditForm>
+
+        <p class="formulario-nota">Já tem conta? <a href="login">Entrar</a></p>
+    }
+</div>
+
+@code {
+    private RegistoRequestDto pedido = new();
+    private string? erro;
+    private bool registado;
+
+    private async Task Registar()
+    {
+        erro = null;
+
+        var (sucesso, mensagem) = await Api.RegistoAsync(pedido);
+
+        if (sucesso)
+        {
+            registado = true;
+        }
+        else
+        {
+            erro = mensagem;
+        }
+    }
+}

@@ -1,0 +1,73 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+
+@using RCLComum.Services
+
+@inject SessaoService Sessao
+@inject MarcacaoEmCursoService EmCurso
+@inject NavigationManager Navegacao
+
+@* Layout partilhado pelo Web e pelo MAUI: barra de topo, conteúdo e rodapé *@
+
+<div class="pagina">
+    <header class="topo">
+        <a class="logo" href="/">Mnity Cars</a>
+        <span class="slogan">Marque o seu test drive</span>
+
+        <nav class="topo-menu">
+            @if (EmCurso.Viaturas.Count > 0)
+            {
+                <a href="marcacao">Marcação (@EmCurso.Viaturas.Count)</a>
+            }
+
+            @if (Sessao.EstaAutenticado)
+            {
+                <a href="marcacoes">As minhas marcações</a>
+                <span>Olá, @Sessao.Nome</span>
+                <button type="button" class="link-botao" @onclick="Sair">Sair</button>
+            }
+            else
+            {
+                <a href="login">Entrar</a>
+                <a href="registo">Registar</a>
+            }
+        </nav>
+    </header>
+
+    <main class="conteudo">
+        @Body
+    </main>
+
+    <footer class="rodape">
+        Mnity Cars Portugal &copy; 2026
+    </footer>
+</div>
+
+@code {
+    // quando a sessão ou a marcação em curso mudam, a barra de topo volta a desenhar-se
+    protected override void OnInitialized()
+    {
+        Sessao.AoAlterar += AoMudar;
+        EmCurso.AoAlterar += AoMudar;
+    }
+
+    private void AoMudar()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    // Ao sair, apaga-se também a marcação em curso, para não passar para o utilizador seguinte.
+    // (No login mantém-se, porque o anónimo escolhe a viatura antes de se autenticar.)
+    private void Sair()
+    {
+        EmCurso.Limpar();
+        Sessao.Terminar();
+        Navegacao.NavigateTo("/");
+    }
+
+    public void Dispose()
+    {
+        Sessao.AoAlterar -= AoMudar;
+        EmCurso.AoAlterar -= AoMudar;
+    }
+}

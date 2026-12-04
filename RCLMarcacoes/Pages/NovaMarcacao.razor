@@ -1,0 +1,123 @@
+@page "/marcacao"
+
+@using Microsoft.AspNetCore.Components.Forms
+@using MnityCars.Shared.Dtos
+@using RCLAPI
+@using RCLComum.Services
+
+@inject MarcacaoEmCursoService EmCurso
+@inject SessaoService Sessao
+@inject ApiService Api
+
+<PageTitle>Marcar test drive - Mnity Cars</PageTitle>
+
+<div class="formulario formulario-largo">
+
+    @if (marcacaoCriada != null)
+    {
+        @* Marcação concluída *@
+        <h2>Marcação registada</h2>
+        <p class="sucesso">
+            O seu pedido de test drive foi registado com o estado <strong>@marcacaoCriada.Estado</strong>.
+            Aguarde a confirmação.
+        </p>
+        <p>
+            Concessionário: <strong>@marcacaoCriada.ConcessionarioNome</strong><br />
+            Data pretendida: <strong>@marcacaoCriada.DataPretendida.ToString("dd/MM/yyyy HH:mm")</strong>
+        </p>
+        <ul>
+            @foreach (var viatura in marcacaoCriada.Viaturas)
+            {
+                <li>@viatura.ModeloNome @viatura.VersaoNome (@viatura.ViaturaCodigoInterno)</li>
+            }
+        </ul>
+        <p class="formulario-nota"><a href="marcacoes">Ver as minhas marcações</a> &middot; <a href="/">Voltar ao catálogo</a></p>
+    }
+    else if (EmCurso.Viaturas.Count == 0)
+    {
+        <h2>A sua marcação</h2>
+        <p class="nota">Ainda não escolheu nenhuma viatura.</p>
+        <p class="formulario-nota"><a href="/">Ver o catálogo</a></p>
+    }
+    else
+    {
+        <h2>A sua marcação de test drive</h2>
+        <p>Concessionário: <strong>@EmCurso.ConcessionarioNome</strong></p>
+
+        <table class="tabela-marcacao">
+            @foreach (var viatura in EmCurso.Viaturas)
+            {
+                <tr>
+                    <td>@viatura.ModeloNome @viatura.VersaoNome</td>
+                    <td>@viatura.ViaturaCodigoInterno</td>
+                    <td>@(viatura.ViaturaMatricula ?? "Sem matrícula")</td>
+                    <td><button type="button" class="link-botao link-escuro" @onclick="() => EmCurso.Remover(viatura)">Remover</button></td>
+                </tr>
+            }
+        </table>
+
+        <p class="formulario-nota"><a href="/">Escolher outra viatura</a></p>
+
+        @if (!Sessao.EstaAutenticado)
+        {
+            @* O anónimo só se autentica ao finalizar a marcação *@
+            <p class="aviso">Para concluir a marcação tem de entrar na sua conta.</p>
+            <a class="botao botao-link" href="login?returnUrl=/marcacao">Entrar</a>
+            <a class="botao botao-link botao-secundario" href="registo">Criar conta</a>
+        }
+        else
+        {
+            <EditForm Model="pedido" OnValidSubmit="Concluir">
+                <label>Data e hora do test drive</label>
+                <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="pedido.DataPretendida" />
+
+                <label>Observações (opcional)</label>
+                <InputTextArea @bind-Value="pedido.Observacoes" />
+
+                @if (erro != null)
+                {
+                    <p class="erro">@erro</p>
+                }
+
+                <button type="submit" class="botao">Concluir marcação</button>
+            </EditForm>
+        }
+    }
+</div>
+
+@code {
+    private MarcacaoRequestDto pedido = new()
+    {
+        // sugestão: amanhã às 10:00
+        DataPretendida = DateTime.Today.AddDays(1).AddHours(10)
+    };
+
+    private MarcacaoDto? marcacaoCriada;
+    private string? erro;
+
+    private async Task Concluir()
+    {
+        erro = null;
+
+        // a data tem de ser futura
+        if (pedido.DataPretendida <= DateTime.Now)
+        {
+            erro = "A data do test drive tem de ser futura.";
+            return;
+        }
+
+        pedido.ConcessionarioId = EmCurso.ConcessionarioId;
+        pedido.ViaturaIds = EmCurso.Viaturas.Select(v => v.ViaturaId).ToList();
+
+        var (sucesso, marcacao, mensagem) = await Api.CriarMarcacaoAsync(Sessao.Token!, pedido);
+
+        if (!sucesso)
+        {
+            erro = mensagem;
+            return;
+        }
+
+        marcacaoCriada = marcacao;
+        EmCurso.Limpar();
+    }
+}

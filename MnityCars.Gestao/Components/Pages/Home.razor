@@ -1,0 +1,18 @@
+﻿@page "/"
+
+@using Microsoft.AspNetCore.Authorization
+@using MnityCars.Data.Identity
+
+
+@*aceitar funcionario e admin apenas para ter acesso a esta pagina*@
+@attribute [Authorize(Roles = Roles.Gestao)]   
+
+
+
+
+
+<PageTitle>Gestão - Mnity Cars</PageTitle>
+
+<h1>Mnity Cars - Gestão</h1>
+
+<p>Bem-vindo à plataforma de gestão de viaturas.</p>

@@ -1,0 +1,467 @@
+@page "/versoes"
+
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.EntityFrameworkCore
+@using MnityCars.Data
+@using MnityCars.Data.Entities
+@using MnityCars.Data.Identity
+
+@attribute [Authorize(Roles = Roles.Gestao)]
+
+@inject ApplicationDbContext Db
+
+<PageTitle>Versões - Mnity Cars</PageTitle>
+
+<h1>Versões</h1>
+
+<p class="text-muted">
+    Gerir as versões de cada modelo: motorização, tipo de viatura, preço e imagem.
+    As características e as categorias de cada versão gerem-se no botão "Características e categorias".
+</p>
+
+<p><a href="modelos">&larr; Voltar aos modelos</a></p>
+
+@if (!string.IsNullOrEmpty(erro))
+{
+    <div class="alert alert-danger">@erro</div>
+}
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-success">@mensagem</div>
+}
+
+@* Formulário para criar uma versão nova ou editar a escolhida *@
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <h5 class="card-title">@(formulario.Id == 0 ? "Nova versão" : "Editar versão")</h5>
+
+        <EditForm Model="formulario" OnValidSubmit="GuardarAsync">
+            <DataAnnotationsValidator />
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <label class="form-label">Modelo</label>
+                    <select class="form-select" @bind="formulario.ModeloId">
+                        <option value="0">Escolha o modelo...</option>
+                        @foreach (var modelo in modelos)
+                        {
+                            <option value="@modelo.ModeloId">@modelo.ModeloNome</option>
+                        }
+                    </select>
+                    <ValidationMessage For="() => formulario.ModeloId" class="text-danger" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Tipo de viatura</label>
+                    <select class="form-select" @bind="formulario.TipoViaturaId">
+                        <option value="0">Escolha o tipo...</option>
+                        @foreach (var tipo in tiposViatura)
+                        {
+                            <option value="@tipo.TipoViaturaId">@tipo.TipoViaturaNome</option>
+                        }
+                    </select>
+                    <ValidationMessage For="() => formulario.TipoViaturaId" class="text-danger" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Tipo de energia</label>
+                    <select class="form-select" @bind="formulario.TipoEnergiaId">
+                        <option value="0">Escolha a energia...</option>
+                        @foreach (var energia in tiposEnergia)
+                        {
+                            <option value="@energia.TipoEnergiaId">@energia.TipoEnergiaNome</option>
+                        }
+                    </select>
+                    <ValidationMessage For="() => formulario.TipoEnergiaId" class="text-danger" />
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Nome da versão</label>
+                    <InputText class="form-control" @bind-Value="formulario.Nome" />
+                    <ValidationMessage For="() => formulario.Nome" class="text-danger" />
+                </div>
+
+                <div class="col-md-2">
+                    <label class="form-label">Preço (€)</label>
+                    <InputNumber class="form-control" @bind-Value="formulario.Preco" />
+                    <ValidationMessage For="() => formulario.Preco" class="text-danger" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Imagem (caminho)</label>
+                    <InputText class="form-control" @bind-Value="formulario.ImagemUrl"
+                               placeholder="images/versoes/city-essence.jpg" />
+                    <ValidationMessage For="() => formulario.ImagemUrl" class="text-danger" />
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label">Descrição</label>
+                    <InputText class="form-control" @bind-Value="formulario.Descricao" />
+                    <ValidationMessage For="() => formulario.Descricao" class="text-danger" />
+                </div>
+
+                <div class="col-12 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+
+                    @if (formulario.Id != 0)
+                    {
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelarEdicao">
+                            Cancelar
+                        </button>
+                    }
+                </div>
+
+            </div>
+        </EditForm>
+    </div>
+</div>
+
+@* Pedido de confirmação antes de apagar *@
+@if (linhaParaApagar != null)
+{
+    <div class="alert alert-warning d-flex justify-content-between align-items-center">
+        <span>
+            Tem a certeza de que quer apagar a versão
+            <strong>@linhaParaApagar.ModeloNome @linhaParaApagar.Versao.VersaoNome</strong>?
+            As suas características e categorias também são apagadas.
+        </span>
+
+        <span class="d-flex gap-2">
+            <button class="btn btn-sm btn-danger" @onclick="ApagarAsync">Apagar</button>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => linhaParaApagar = null">Cancelar</button>
+        </span>
+    </div>
+}
+
+<div class="row g-3 mb-3 align-items-end">
+    <div class="col-md-4">
+        <label class="form-label">Filtrar por modelo</label>
+        <select class="form-select" @bind="filtroModelo" @bind:after="CarregarVersoesAsync">
+            <option value="">Todos os modelos</option>
+            @foreach (var modelo in modelos)
+            {
+                <option value="@modelo.ModeloId">@modelo.ModeloNome</option>
+            }
+        </select>
+    </div>
+
+    <div class="col-md-8 text-md-end">
+        <span class="text-muted">Total: @linhas.Count</span>
+    </div>
+</div>
+
+@if (aCarregar)
+{
+    <p>A carregar versões...</p>
+}
+else if (linhas.Count == 0)
+{
+    <div class="alert alert-info">Não há versões para mostrar.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Modelo / Versão</th>
+                    <th>Tipo</th>
+                    <th>Preço</th>
+                    <th>Viaturas</th>
+                    <th>Categorias</th>
+                    <th>Características</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var linha in linhas)
+                {
+                    <tr>
+                        <td>
+                            <strong>@linha.ModeloNome</strong>
+                            <br />
+                            <small class="text-muted">@linha.Versao.VersaoNome</small>
+                        </td>
+
+                        <td>@linha.TipoViatura &middot; @linha.TipoEnergia</td>
+
+                        <td>@linha.Versao.VersaoPreco.ToString("C", CultureInfo.GetCultureInfo("pt-PT"))</td>
+                        <td>@linha.NumeroViaturas</td>
+                        <td>@linha.NumeroCategorias</td>
+                        <td>@linha.NumeroCaracteristicas</td>
+
+                        <td>
+                            <a class="btn btn-sm btn-outline-primary"
+                               href="versoes/detalhes?id=@linha.Versao.VersaoId">
+                                Características e categorias
+                            </a>
+
+                            <button class="btn btn-sm btn-outline-secondary"
+                                    @onclick="() => EditarVersao(linha.Versao)">
+                                Editar
+                            </button>
+
+                            <button class="btn btn-sm btn-outline-danger"
+                                    @onclick="() => PedirConfirmacaoApagar(linha)">
+                                Apagar
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    // Dados do formulário (a versão que se está a criar ou a editar)
+    private class VersaoFormulario
+    {
+        public int Id { get; set; }
+
+        [Range(1, int.MaxValue, ErrorMessage = "Escolha o modelo.")]
+        public int ModeloId { get; set; }
+
+        [Range(1, int.MaxValue, ErrorMessage = "Escolha o tipo de viatura.")]
+        public int TipoViaturaId { get; set; }
+
+        [Range(1, int.MaxValue, ErrorMessage = "Escolha o tipo de energia.")]
+        public int TipoEnergiaId { get; set; }
+
+        [Required(ErrorMessage = "O nome é obrigatório.")]
+        [MaxLength(200, ErrorMessage = "O nome pode ter no máximo 200 caracteres.")]
+        public string Nome { get; set; } = string.Empty;
+
+        [MaxLength(1000, ErrorMessage = "A descrição pode ter no máximo 1000 caracteres.")]
+        public string? Descricao { get; set; }
+
+        [Range(0, 9999999.99, ErrorMessage = "O preço tem de ser um valor positivo.")]
+        public decimal Preco { get; set; }
+
+        [MaxLength(500, ErrorMessage = "O caminho da imagem pode ter no máximo 500 caracteres.")]
+        public string? ImagemUrl { get; set; }
+    }
+
+    // Uma linha da tabela: a versão e alguns números
+    private class VersaoLinha
+    {
+        public Versao Versao { get; set; } = null!;
+        public string ModeloNome { get; set; } = string.Empty;
+        public string TipoViatura { get; set; } = string.Empty;
+        public string TipoEnergia { get; set; } = string.Empty;
+        public int NumeroViaturas { get; set; }
+        public int NumeroCategorias { get; set; }
+        public int NumeroCaracteristicas { get; set; }
+    }
+
+    // vem do endereço: versoes?modeloId=1 (é para onde leva o botão "Versões" dos modelos)
+    [SupplyParameterFromQuery]
+    public int? ModeloId { get; set; }
+
+    private List<Modelo> modelos = new();
+    private List<TipoViatura> tiposViatura = new();
+    private List<TipoEnergia> tiposEnergia = new();
+    private List<VersaoLinha> linhas = new();
+
+    private int? filtroModelo;
+    private VersaoFormulario formulario = new();
+    private VersaoLinha? linhaParaApagar;
+
+    private bool aCarregar = true;
+    private string? erro;
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            modelos = await Db.Modelos.AsNoTracking().OrderBy(m => m.ModeloNome).ToListAsync();
+            tiposViatura = await Db.TiposViatura.AsNoTracking().OrderBy(t => t.TipoViaturaNome).ToListAsync();
+            tiposEnergia = await Db.TiposEnergia.AsNoTracking().OrderBy(t => t.TipoEnergiaNome).ToListAsync();
+
+            filtroModelo = ModeloId;
+            formulario.ModeloId = ModeloId ?? 0;
+
+            await CarregarVersoesAsync();
+        }
+        catch (Exception)
+        {
+            erro = "Ocorreu um erro ao carregar os dados.";
+            aCarregar = false;
+        }
+    }
+
+    private void LimparMensagens()
+    {
+        erro = null;
+        mensagem = null;
+    }
+
+    private void EditarVersao(Versao versao)
+    {
+        LimparMensagens();
+        linhaParaApagar = null;
+
+        formulario = new VersaoFormulario
+        {
+            Id = versao.VersaoId,
+            ModeloId = versao.ModeloId,
+            TipoViaturaId = versao.TipoViaturaId,
+            TipoEnergiaId = versao.TipoEnergiaId,
+            Nome = versao.VersaoNome,
+            Descricao = versao.VersaoDescricao,
+            Preco = versao.VersaoPreco,
+            ImagemUrl = versao.VersaoImagemURL
+        };
+    }
+
+    private void CancelarEdicao()
+    {
+        LimparMensagens();
+        formulario = new VersaoFormulario { ModeloId = filtroModelo ?? 0 };
+    }
+
+    // Cria uma versão nova ou grava as alterações à versão que se está a editar
+    private async Task GuardarAsync()
+    {
+        LimparMensagens();
+
+        var nome = formulario.Nome.Trim();
+
+        // dentro do mesmo modelo, o nome da versão tem de ser único
+        var jaExiste = await Db.Versoes.AnyAsync(v =>
+            v.ModeloId == formulario.ModeloId &&
+            v.VersaoNome == nome &&
+            v.VersaoId != formulario.Id);
+
+        if (jaExiste)
+        {
+            erro = "Este modelo já tem uma versão com esse nome.";
+            return;
+        }
+
+        if (formulario.Id == 0)
+        {
+            Db.Versoes.Add(new Versao
+            {
+                ModeloId = formulario.ModeloId,
+                TipoViaturaId = formulario.TipoViaturaId,
+                TipoEnergiaId = formulario.TipoEnergiaId,
+                VersaoNome = nome,
+                VersaoDescricao = formulario.Descricao,
+                VersaoPreco = formulario.Preco,
+                VersaoImagemURL = formulario.ImagemUrl
+            });
+
+            mensagem = "Versão \"" + nome + "\" criada. Pode agora acrescentar as características e as categorias.";
+        }
+        else
+        {
+            var versao = await Db.Versoes.FirstOrDefaultAsync(v => v.VersaoId == formulario.Id);
+
+            if (versao == null)
+            {
+                erro = "A versão já não existe.";
+                await CarregarVersoesAsync();
+                return;
+            }
+
+            versao.ModeloId = formulario.ModeloId;
+            versao.TipoViaturaId = formulario.TipoViaturaId;
+            versao.TipoEnergiaId = formulario.TipoEnergiaId;
+            versao.VersaoNome = nome;
+            versao.VersaoDescricao = formulario.Descricao;
+            versao.VersaoPreco = formulario.Preco;
+            versao.VersaoImagemURL = formulario.ImagemUrl;
+
+            mensagem = "Versão \"" + nome + "\" atualizada.";
+        }
+
+        await Db.SaveChangesAsync();
+
+        formulario = new VersaoFormulario { ModeloId = filtroModelo ?? 0 };
+        await CarregarVersoesAsync();
+    }
+
+    private void PedirConfirmacaoApagar(VersaoLinha linha)
+    {
+        LimparMensagens();
+        linhaParaApagar = linha;
+    }
+
+    // Só se apaga uma versão que não tenha viaturas
+    private async Task ApagarAsync()
+    {
+        LimparMensagens();
+
+        if (linhaParaApagar == null)
+        {
+            return;
+        }
+
+        if (linhaParaApagar.NumeroViaturas > 0)
+        {
+            erro = "Não pode apagar uma versão que tem viaturas. Apague ou mude primeiro as viaturas.";
+        }
+        else
+        {
+            var versao = await Db.Versoes
+                .FirstOrDefaultAsync(v => v.VersaoId == linhaParaApagar.Versao.VersaoId);
+
+            if (versao != null)
+            {
+                Db.Versoes.Remove(versao);
+                await Db.SaveChangesAsync();
+                mensagem = "Versão \"" + versao.VersaoNome + "\" apagada.";
+            }
+        }
+
+        linhaParaApagar = null;
+        await CarregarVersoesAsync();
+    }
+
+    private async Task CarregarVersoesAsync()
+    {
+        aCarregar = true;
+
+        try
+        {
+            IQueryable<Versao> consulta = Db.Versoes.AsNoTracking();
+
+            if (filtroModelo.HasValue)
+            {
+                consulta = consulta.Where(v => v.ModeloId == filtroModelo.Value);
+            }
+
+            linhas = await consulta
+                .OrderBy(v => v.Modelo.ModeloNome)
+                .ThenBy(v => v.VersaoPreco)
+                .Select(v => new VersaoLinha
+                {
+                    Versao = v,
+                    ModeloNome = v.Modelo.ModeloNome,
+                    TipoViatura = v.TipoViatura.TipoViaturaNome,
+                    TipoEnergia = v.TipoEnergia.TipoEnergiaNome,
+                    NumeroViaturas = v.Viaturas.Count,
+                    NumeroCategorias = v.CategoriasVersoes.Count,
+                    NumeroCaracteristicas = v.VersoesCaracteristicas.Count
+                })
+                .ToListAsync();
+        }
+        catch (Exception)
+        {
+            erro = "Não foi possível carregar as versões.";
+            linhas.Clear();
+        }
+        finally
+        {
+            aCarregar = false;
+        }
+    }
+}

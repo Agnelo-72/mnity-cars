@@ -1,0 +1,29 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # The MAUI Android app is not built here: it needs the MAUI workload and the Android SDK.
+      - name: Build API
+        run: dotnet build MnityCars.Api/MnityCars.Api.csproj --configuration Release
+
+      - name: Build Web
+        run: dotnet build MnityCars.Web/MnityCars.Web.csproj --configuration Release
+
+      - name: Build back office
+        run: dotnet build MnityCars.Gestao/MnityCars.Gestao.csproj --configuration Release
